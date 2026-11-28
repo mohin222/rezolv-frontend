@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../data/user_access.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/real_station.dart';
 import '../screens/transportation_station_detail_screen.dart';
@@ -58,6 +59,7 @@ class _RealStationCardState extends State<RealStationCard> {
   /// Nearest peak / block date for this station within the next
   /// PeakDatesStore.cardWindowDays (entered in admin). Nothing if none.
   Widget _peakChip(BuildContext context) {
+    if (!context.watch<UserAccess>().can(Feature.peakDates)) return const SizedBox.shrink();
     final store = context.watch<PeakDatesStore>();
     final peaks = store.upcomingFor(widget.station.code);
     final blocks = store.blocksFor(widget.station.code);

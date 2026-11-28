@@ -5,7 +5,8 @@ import 'package:share_plus/share_plus.dart';
 import '../models/real_station.dart';
 import '../providers/theme_provider.dart';
 import '../data/api_config.dart';
-import 'login_screen.dart';
+import '../data/user_access.dart';
+import '../utils/logout.dart';
 import 'peak_dates_screen.dart';
 import '../utils/app_version.dart';
 
@@ -167,12 +168,21 @@ class _RealMoreScreenState extends State<RealMoreScreen> {
     final textSecondary = isDark ? Colors.grey.shade400 : Colors.grey.shade600;
     final dividerColor = isDark ? Colors.grey.shade800 : Colors.grey.shade200;
     final labelColor = isDark ? Colors.grey.shade500 : Colors.grey.shade500;
+    final access = context.watch<UserAccess>();
+    final seesInventory = access.can(Feature.inventory);
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         _buildProfileCard(isDark, cardBg, textPrimary, textSecondary),
         const SizedBox(height: 20),
+        _sectionLabel('YOUR ACCESS', labelColor),
+        _card(cardBg, dividerColor, isDark: isDark, [
+          _row('Group', access.rolesLabel, textSecondary, textPrimary, icon: Icons.badge_rounded, iconColor: _gold),
+          _row('Stations', access.stationsLabel, textSecondary, textPrimary, icon: Icons.location_on_rounded, iconColor: _navy),
+        ]),
+        const SizedBox(height: 20),
+        if (seesInventory) ...[
         _sectionLabel('DATA STATUS', labelColor),
         _card(cardBg, dividerColor, isDark: isDark, [
           _row('Last sync', _syncLabel, textSecondary, textPrimary, icon: Icons.schedule_rounded, iconColor: _navy),
@@ -214,9 +224,10 @@ class _RealMoreScreenState extends State<RealMoreScreen> {
           ),
         ]),
         const SizedBox(height: 20),
+        ],
         _sectionLabel('ACTIONS', labelColor),
         _card(cardBg, dividerColor, isDark: isDark, [
-          _actionRow(
+          if (access.can(Feature.peakDates)) _actionRow(
             icon: Icons.local_fire_department_rounded, iconColor: const Color(0xFFC62828), label: 'Peak & Block Dates',
             textColor: textPrimary, trailingColor: textSecondary,
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PeakDatesScreen())),
@@ -235,7 +246,7 @@ class _RealMoreScreenState extends State<RealMoreScreen> {
               activeColor: _gold,
             ),
           ),
-          _actionRow(
+          if (seesInventory) _actionRow(
             icon: Icons.ios_share_rounded, iconColor: _navy, label: 'Share network summary',
             textColor: textPrimary, trailingColor: textSecondary,
             onTap: () => Share.share(
@@ -270,13 +281,7 @@ class _RealMoreScreenState extends State<RealMoreScreen> {
                 ),
               );
               if (confirm == true) {
-                await ApiConfig.clearToken();
-                if (context.mounted) {
-                  Navigator.of(context).pushAndRemoveUntil(
-                    MaterialPageRoute(builder: (_) => const LoginScreen()),
-                        (route) => false,
-                  );
-                }
+                if (context.mounted) await logOut(context);
               }
             },
             child: Padding(

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../data/api_repository.dart';
 import '../main.dart' show peakDatesStore;
-import '../data/api_config.dart';
+import '../data/user_access.dart';
 import '../utils/error_messages.dart';
 import '../models/real_station.dart';
 import 'real_overview_screen.dart';
@@ -11,7 +11,8 @@ import 'dashboard_screen.dart';
 import '../widgets/custom_bottom_nav.dart';
 import 'real_alerts_screen.dart';
 import 'real_more_screen.dart';
-import 'login_screen.dart';
+import '../utils/logout.dart';
+import 'package:provider/provider.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -19,8 +20,10 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> {
-  int _selectedIndex = 0;
+class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
+  /// The open tab, by id — not by position, because the tab list changes
+  /// when the user's group changes (the same position can become another tab).
+  String _selectedTab = 'overview';
   bool _loading = true;
   String? _error;
   List<RealStation> _stations = [];
@@ -49,12 +52,42 @@ class _MainShellState extends State<MainShell> {
     _loadStations();
 
     _autoRefreshTimer = Timer.periodic(_autoRefreshInterval, (_) {
+      _refreshAccess();
       _loadStations(silent: true);
     });
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Back in the app — pick up any group change made in admin meanwhile.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshAccess(reloadIfChanged: true);
+  }
+
+  /// Re-reads the user's group from the server so an admin change shows up
+  /// within a minute, without logging out. Reloads the data when the
+  /// sections or stations changed.
+  Future<void> _refreshAccess({bool reloadIfChanged = true}) async {
+    final before = userAccess.signature;
+    try {
+      await ApiRepository().verifyToken();
+    } on UnauthorizedException {
+      // This screen was already closed (the user logged out): the request
+      // failed only because the old token is gone. Don't touch the login —
+      // the user may already be signed in again.
+      if (mounted) await logOut(context);
+      return;
+    } catch (_) {
+      return; // offline — keep what we have
+    }
+    if (reloadIfChanged && mounted && userAccess.signature != before) {
+      _loadStations();
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _autoRefreshTimer?.cancel();
     super.dispose();
   }
@@ -83,6 +116,12 @@ class _MainShellState extends State<MainShell> {
 
   Future<void> _loadStations({String? fromDate, String? toDate, String? station, bool silent = false}) async {
     final seq = ++_loadSeq;
+    // Station data is the Hotel inventory section — nothing to load
+    // (and the server would refuse) for users without it.
+    if (!userAccess.can(Feature.inventory)) {
+      if (mounted) setState(() { _loading = false; _error = null; });
+      return;
+    }
     if (!silent) setState(() { _loading = true; _error = null; });
 
     // Transport and flight-risk counts are nice-to-haves on the cards and
@@ -90,10 +129,10 @@ class _MainShellState extends State<MainShell> {
     // when its cache is cold) — fetch them in parallel with the stations
     // and fill the chips in whenever each arrives, instead of making the
     // whole Overview wait for them. A failure just leaves its chip off.
-    _loadVehicleCounts();
+    if (userAccess.can(Feature.transport)) _loadVehicleCounts();
     // Peak & block dates for the station cards — shared via Provider.
-    peakDatesStore.load();
-    ApiRepository().fetchFlightRiskLatest().then((flightRisk) {
+    if (userAccess.can(Feature.peakDates)) peakDatesStore.load();
+    if (userAccess.can(Feature.flightRisk)) ApiRepository().fetchFlightRiskLatest().then((flightRisk) {
       if (!mounted || seq != _loadSeq) return;
       _flightRiskByCode = (flightRisk['station_breakdown'] as Map?)?.cast<String, dynamic>() ?? {};
       _lumoEnabled = flightRisk['lumo_enabled'] != false;
@@ -128,13 +167,10 @@ class _MainShellState extends State<MainShell> {
         _isOffline = fetchWasFromCache;
       });
     } on UnauthorizedException {
-      await ApiConfig.clearToken();
-      if (mounted) {
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const LoginScreen()),
-              (route) => false,
-        );
-      }
+      // This screen was already closed (the user logged out): the request
+      // failed only because the old token is gone. Don't touch the login —
+      // the user may already be signed in again.
+      if (mounted) await logOut(context);
     } catch (e) {
       if (!mounted) return;
       if (silent) return; // don't blank out a working screen over a transient background failure
@@ -169,13 +205,25 @@ class _MainShellState extends State<MainShell> {
     }).catchError((_) {});
   }
 
-  void _goToTab(int index) => setState(() => _selectedIndex = index);
+  void _goToTab(int index) {
+    final tabs = visibleTabs(userAccess);
+    if (index >= 0 && index < tabs.length) setState(() => _selectedTab = tabs[index].id);
+  }
+
+  /// Old callers pass the original fixed index (0 Overview, 1 Alerts,
+  /// 2 Dashboard, 3 Leaks, 4 More) — map it onto the visible tabs.
+  void _goToFixedTab(int fixedIndex) {
+    final i = visibleTabs(userAccess).indexWhere((t) => t.fixedIndex == fixedIndex);
+    if (i >= 0) _goToTab(i);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final screens = [
-      RealOverviewScreen(
-        onNavigateToTab: _goToTab,
+    final access = context.watch<UserAccess>();
+    if (access.hasNoAccess) return const _NoAccessScreen();
+    Widget screenFor(String id) => switch (id) {
+      'overview' => RealOverviewScreen(
+        onNavigateToTab: _goToFixedTab,
         stations: _stations,
         todayStations: _todayStations,
         loading: _loading,
@@ -183,23 +231,63 @@ class _MainShellState extends State<MainShell> {
         onReload: _loadStations,
         isOffline: _isOffline,
       ),
-      const RealAlertsScreen(),
-      const DashboardScreen(),
-      const LeaksScreen(),
-      RealMoreScreen(
+      'alerts' => const RealAlertsScreen(),
+      'dashboard' => const DashboardScreen(),
+      'leaks' => const LeaksScreen(),
+      _ => RealMoreScreen(
         stations: _todayStations,
         loading: _loading,
         error: _error,
         lastFetched: _lastFetched,
         onReload: _loadStations,
-        onNavigateToTab: _goToTab,
+        onNavigateToTab: _goToFixedTab,
       ),
-    ];
+    };
+    final tabs = visibleTabs(access);
+    final found = tabs.indexWhere((t) => t.id == _selectedTab);
+    final index = found < 0 ? 0 : found; // tab removed by a group change → Overview
     return Scaffold(
-      body: IndexedStack(index: _selectedIndex, children: screens),
+      body: IndexedStack(index: index, children: [for (final t in tabs) KeyedSubtree(key: ValueKey(t.id), child: screenFor(t.id))]),
       bottomNavigationBar: CustomBottomNav(
-        selectedIndex: _selectedIndex,
+        selectedIndex: index,
         onTap: _goToTab,
+        items: [for (final t in tabs) t.item],
+      ),
+    );
+  }
+}
+
+/// Shown when the user's account has no role yet.
+class _NoAccessScreen extends StatelessWidget {
+  const _NoAccessScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.lock_outline_rounded, size: 56, color: Color(0xFFC1791C)),
+              const SizedBox(height: 16),
+              const Text('No access yet', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              const Text(
+                'Your account is not in any group yet. Ask your admin to give you access, then log in again.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.logout_rounded),
+                label: const Text('Logout'),
+                onPressed: () async {
+                  if (context.mounted) await logOut(context);
+                },
+              ),
+            ]),
+          ),
+        ),
       ),
     );
   }

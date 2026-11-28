@@ -88,7 +88,7 @@ class _RealStationDrilldownScreenState extends State<RealStationDrilldownScreen>
 
     return Scaffold(
       backgroundColor: bg,
-      bottomNavigationBar: CustomBottomNav(selectedIndex: 0, onTap: (i) => _handleNavTap(context, i)),
+      bottomNavigationBar: CustomBottomNav.fixed(selectedFixedIndex: 0, onTapFixed: (i) => _handleNavTap(context, i)),
       body: SafeArea(child: Column(children: [
               Padding(
           padding: const EdgeInsets.fromLTRB(8, 6, 16, 6),

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'api_config.dart';
 import 'offline_cache.dart';
+import 'user_access.dart';
 import '../models/real_station.dart';
 import '../models/real_hotel_days.dart';
 import '../models/leak_item.dart';
@@ -9,6 +10,14 @@ import '../models/peak_date.dart';
 import '../models/room_block.dart';
 
 class UnauthorizedException implements Exception {}
+
+/// 403 — the user's role doesn't include this section or station.
+class NoAccessException implements Exception {
+  final String message;
+  NoAccessException([this.message = "You don't have access to this. Ask your admin."]);
+  @override
+  String toString() => 'NoAccessException: $message';
+}
 
 class BookingsException implements Exception {
   final String message;
@@ -31,6 +40,10 @@ class ApiRepository {
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         return await action();
+      } on NoAccessException {
+        rethrow; // retrying won't change the user's access
+      } on UnauthorizedException {
+        rethrow;
       } catch (e) {
         lastError = e;
         if (attempt < maxAttempts) {
@@ -43,6 +56,13 @@ class ApiRepository {
 
   void _checkUnauthorized(http.Response response) {
     if (response.statusCode == 401) throw UnauthorizedException();
+    if (response.statusCode == 403) {
+      String? detail;
+      try {
+        detail = (jsonDecode(response.body) as Map)['detail'] as String?;
+      } catch (_) {}
+      throw detail == null ? NoAccessException() : NoAccessException(detail);
+    }
   }
 
   Future<Map<String, String>> login(String username, String password) async {
@@ -53,6 +73,7 @@ class ApiRepository {
     );
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
+      await userAccess.update((data['access'] as Map?)?.cast<String, dynamic>());
       return {
         'token':    data['token']    ?? '',
         'username': data['username'] ?? '',
@@ -64,12 +85,18 @@ class ApiRepository {
   }
 
   Future<Map<String, String>> verifyToken() async {
+    final sentToken = await ApiConfig.getToken();
     final response = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/api/verify/'),
       headers: await _headers(),
     ).timeout(const Duration(seconds: 10));
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
+      // Only if the same login is still active — a check that started
+      // before a logout must not apply the old user's access.
+      if (await ApiConfig.getToken() == sentToken) {
+        await userAccess.update((data['access'] as Map?)?.cast<String, dynamic>());
+      }
       return {
         'username': data['username'] ?? '',
         'email':    data['email']    ?? '',

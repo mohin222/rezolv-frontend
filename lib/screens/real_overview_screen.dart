@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import '../data/user_access.dart';
 import '../models/real_station.dart';
 import '../widgets/real_station_card.dart';
 import 'real_station_drilldown_screen.dart';
@@ -32,6 +34,11 @@ class RealOverviewScreen extends StatefulWidget {
 }
 
 class _RealOverviewScreenState extends State<RealOverviewScreen> {
+  bool _seesWeatherPage(BuildContext context) {
+    final access = context.watch<UserAccess>();
+    return access.can(Feature.weather) || access.can(Feature.flightRisk) || access.can(Feature.airlineRisk);
+  }
+
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
@@ -325,7 +332,7 @@ class _RealOverviewScreenState extends State<RealOverviewScreen> {
                           style: const TextStyle(color: Colors.white70, fontSize: 10, height: 1.25),
                         ),
                       ])),
-                      GestureDetector(
+                      if (context.watch<UserAccess>().can(Feature.notifications)) GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute(builder: (_) => const NotificationsScreen()),
@@ -410,7 +417,8 @@ class _RealOverviewScreenState extends State<RealOverviewScreen> {
               ]),
             ),
 
-            ClipRect(
+            // Weather page also holds airport search and airlines at risk.
+            if (_seesWeatherPage(context)) ClipRect(
               child: Align(
                 alignment: Alignment.topCenter,
                 heightFactor: (1 - _collapseProgress).clamp(0.0, 1.0),

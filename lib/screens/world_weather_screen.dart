@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../data/api_repository.dart';
+import '../data/user_access.dart';
 import '../utils/error_messages.dart';
 import '../utils/weather_icon.dart';
 import 'airport_flights_screen.dart';
@@ -56,8 +57,10 @@ class _WorldWeatherScreenState extends State<WorldWeatherScreen> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
+      // Weather list only for users with the Weather section; the two
+      // shortcuts below follow their own sections.
       final results = await Future.wait([
-        ApiRepository().fetchWorldWeather(),
+        userAccess.can(Feature.weather) ? ApiRepository().fetchWorldWeather() : Future.value(null),
         ApiRepository().fetchLumoStatus(),
       ]);
       final data = results[0] as Map<String, List<Map<String, dynamic>>>?;
@@ -65,8 +68,8 @@ class _WorldWeatherScreenState extends State<WorldWeatherScreen> {
       if (!mounted) return;
       setState(() {
         _continents = data ?? {};
-        _searchEnabled = status['search_enabled'] == true;
-        _airlinesEnabled = status['airlines_enabled'] == true;
+        _searchEnabled = status['search_enabled'] == true && userAccess.can(Feature.flightRisk);
+        _airlinesEnabled = status['airlines_enabled'] == true && userAccess.can(Feature.airlineRisk);
         _loading = false;
       });
     } catch (e) {

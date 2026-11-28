@@ -103,7 +103,7 @@ class HotelDetailScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: bg,
-      bottomNavigationBar: CustomBottomNav(selectedIndex: 0, onTap: (i) => _handleNavTap(context, i)),
+      bottomNavigationBar: CustomBottomNav.fixed(selectedFixedIndex: 0, onTapFixed: (i) => _handleNavTap(context, i)),
       body: SafeArea(
         child: Column(children: [
           _buildHeader(context, cardBg, textPrimary),

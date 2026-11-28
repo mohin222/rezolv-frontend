@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../data/api_repository.dart';
+import '../data/user_access.dart';
 import '../utils/weather_icon.dart';
 
 /// Just the icon + temperature, no pill of its own — meant to sit inside
@@ -39,6 +40,7 @@ class _WeatherInlineState extends State<WeatherInline> {
   }
 
   Future<void> _load() async {
+    if (!userAccess.can(Feature.weather)) return; // no Weather section
     final data = await ApiRepository().fetchStationWeather(widget.stationCode);
     if (!mounted) return;
     setState(() => _data = data);

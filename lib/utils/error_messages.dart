@@ -2,7 +2,11 @@
 /// "ClientException with SocketException: Connection refused") into
 /// something a user can actually understand.
 String friendlyError(Object error) {
-  final text = error.toString().toLowerCase();
+  final raw = error.toString();
+  if (raw.startsWith('NoAccessException: ')) {
+    return raw.substring('NoAccessException: '.length);
+  }
+  final text = raw.toLowerCase();
 
   if (text.contains('socketexception') ||
       text.contains('connection refused') ||

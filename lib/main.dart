@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'firebase_options.dart';
 import 'providers/theme_provider.dart';
+import 'data/user_access.dart';
 import 'services/notifications_store.dart';
 import 'services/peak_dates_store.dart';
 import 'services/push_notification_service.dart';
@@ -25,6 +26,7 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = TrustedHttpOverrides();
   await notificationsStore.load();
+  await userAccess.load();
   // A Firebase problem (e.g. missing config for this platform) must never
   // stop the app itself from opening — it just means no push alerts.
   try {
@@ -41,6 +43,7 @@ void main() async {
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
         ChangeNotifierProvider.value(value: notificationsStore),
         ChangeNotifierProvider.value(value: peakDatesStore),
+        ChangeNotifierProvider.value(value: userAccess),
       ],
       child: const RezolvApp(),
     ),

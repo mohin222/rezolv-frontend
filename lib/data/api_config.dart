@@ -1,4 +1,5 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import 'user_access.dart';
 
 class ApiConfig {
   static const String baseUrl = 'https://api-romina.rezolv.app';
@@ -45,5 +46,6 @@ class ApiConfig {
     await prefs.remove('username');
     await prefs.remove('email');
     await prefs.remove('phone');
+    await userAccess.clear();
   }
 }

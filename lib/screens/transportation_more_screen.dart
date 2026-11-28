@@ -5,7 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../providers/theme_provider.dart';
 import '../data/api_config.dart';
 import '../data/api_repository.dart';
-import 'login_screen.dart';
+import '../utils/logout.dart';
 import '../utils/app_version.dart';
 
 class TransportationMoreScreen extends StatefulWidget {
@@ -192,13 +192,7 @@ class _TransportationMoreScreenState extends State<TransportationMoreScreen> {
                         ),
                       );
                       if (confirm == true) {
-                        await ApiConfig.clearToken();
-                        if (context.mounted) {
-                          Navigator.of(context).pushAndRemoveUntil(
-                            MaterialPageRoute(builder: (_) => const LoginScreen()),
-                            (route) => false,
-                          );
-                        }
+                        if (context.mounted) await logOut(context);
                       }
                     },
                     child: Padding(
