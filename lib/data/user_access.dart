@@ -12,6 +12,7 @@ class Feature {
   static const airlineRisk = 'airline_risk';
   static const weather = 'weather';
   static const peakDates = 'peak_dates';
+  static const fireSafety = 'fire_safety';
   static const notifications = 'notifications';
 }
 

@@ -8,6 +8,7 @@ import '../firebase_options.dart';
 import '../main.dart' show navigatorKey;
 import '../screens/flight_risk_detail_screen.dart';
 import '../screens/notifications_screen.dart';
+import '../screens/fire_safety_screen.dart';
 import '../widgets/in_app_notification_banner.dart';
 import 'notifications_store.dart';
 
@@ -40,6 +41,8 @@ class NotificationStyle {
         return const NotificationStyle(Icons.block_rounded, Color(0xFFEF6C00));
       case 'airline_risk':
         return const NotificationStyle(Icons.flight_takeoff_rounded, Color(0xFFC1791C));
+      case 'fire_safety':
+        return const NotificationStyle(Icons.local_fire_department_rounded, Color(0xFFE65100));
       default:
         return const NotificationStyle(Icons.notifications_active_rounded, Color(0xFF0D2B4E));
     }
@@ -182,7 +185,8 @@ class PushNotificationService {
   }
 
   /// Airlines-at-risk alerts for one station open that station's Flights
-  /// at Risk screen; everything else opens the Notifications list.
+  /// at Risk screen; fire safety reminders open Fire Safety; everything
+  /// else opens the Notifications list.
   void _openFor(RemoteMessage message) {
     final navigator = navigatorKey.currentState;
     if (navigator == null) return;
@@ -193,6 +197,10 @@ class PushNotificationService {
           stationCode: station,
           stationCity: message.data['city'] ?? station,
         ),
+      ));
+    } else if (message.data['type'] == 'fire_safety') {
+      navigator.push(MaterialPageRoute(
+        builder: (_) => FireSafetyScreen(stationCode: station, stationCity: message.data['city'] ?? station),
       ));
     } else {
       navigator.push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));

@@ -1,3 +1,5 @@
+import 'fire_safety.dart';
+
 class RealHotelDays {
   final int hotelId;
   final String hotelName;
@@ -9,6 +11,8 @@ class RealHotelDays {
   final String? email;
   final Map<String, int> daysAvailability;
   final Map<String, Map<String, int>> dailySplit;
+  /// Null when the user has no fire safety access (backend leaves it out).
+  final FireCertificate? fireSafety;
 
   const RealHotelDays({
     required this.hotelId,
@@ -21,6 +25,7 @@ class RealHotelDays {
     this.phone,
     this.email,
     this.dailySplit = const {},
+    this.fireSafety,
   });
 
   factory RealHotelDays.fromJson(Map<String, dynamic> json) {
@@ -36,6 +41,9 @@ class RealHotelDays {
       address: json['address'] as String?,
       phone: json['phone'] as String?,
       email: json['email'] as String?,
+      fireSafety: json['fire_safety'] is Map<String, dynamic>
+          ? FireCertificate.fromJson(json['fire_safety'] as Map<String, dynamic>)
+          : null,
       daysAvailability:
       daysJson.map((k, v) => MapEntry(k, v as int? ?? 0)),
       dailySplit: splitJson.map((k, v) {

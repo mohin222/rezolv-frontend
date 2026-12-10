@@ -8,6 +8,7 @@ import '../data/api_config.dart';
 import '../data/user_access.dart';
 import '../utils/logout.dart';
 import 'peak_dates_screen.dart';
+import 'fire_safety_screen.dart';
 import '../utils/app_version.dart';
 
 class RealMoreScreen extends StatefulWidget {
@@ -231,6 +232,11 @@ class _RealMoreScreenState extends State<RealMoreScreen> {
             icon: Icons.local_fire_department_rounded, iconColor: const Color(0xFFC62828), label: 'Peak & Block Dates',
             textColor: textPrimary, trailingColor: textSecondary,
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PeakDatesScreen())),
+          ),
+          if (access.can(Feature.fireSafety)) _actionRow(
+            icon: Icons.local_fire_department_outlined, iconColor: const Color(0xFFE65100), label: 'Fire Safety Certificates',
+            textColor: textPrimary, trailingColor: textSecondary,
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FireSafetyScreen())),
           ),
           _actionRow(
             icon: Icons.refresh_rounded, iconColor: _navy, label: 'Reload app',

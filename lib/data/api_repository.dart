@@ -7,6 +7,7 @@ import '../models/real_station.dart';
 import '../models/real_hotel_days.dart';
 import '../models/leak_item.dart';
 import '../models/peak_date.dart';
+import '../models/fire_safety.dart';
 import '../models/room_block.dart';
 
 class UnauthorizedException implements Exception {}
@@ -203,6 +204,7 @@ class ApiRepository {
       String locationCode, {
         String? fromDate,
         String? toDate,
+        bool refresh = false, // pull-to-refresh: latest from RICH, not the server cache
       }) async {
     final cacheKey = 'station_days_$locationCode';
     try {
@@ -214,6 +216,7 @@ class ApiRepository {
         final params = <String, String>{
           'from_date': fromDate ?? todayStr,
           'to_date': toDate ?? sevenStr,
+          if (refresh) 'refresh': '1',
         };
         final uri = Uri.parse('${ApiConfig.baseUrl}/api/inventory/$locationCode/')
             .replace(queryParameters: params);
@@ -466,6 +469,26 @@ class ApiRepository {
   /// longer timeout than other calls.
   /// Peak & block dates overlapping [from]..[to] (default: today to a year
   /// ahead), optionally for one station (all-station dates are included).
+  /// Fire safety certificates (from RICH) of the hotels at the user's
+  /// stations, most urgent first. [station] narrows to one station.
+  /// [refresh]: latest from RICH instead of the server's 5-minute cache
+  /// (pull-to-refresh), so a certificate just added in RICH shows at once.
+  Future<FireSafetyReport> fetchFireSafety({String? station, bool refresh = false}) async {
+    final params = <String, String>{
+      if (station != null) 'station': station,
+      if (refresh) 'refresh': '1',
+    };
+    final response = await http.get(
+      Uri.parse('${ApiConfig.baseUrl}/api/fire-safety/').replace(queryParameters: params.isEmpty ? null : params),
+      headers: await _headers(),
+    ).timeout(const Duration(seconds: 60));
+    _checkUnauthorized(response);
+    if (response.statusCode != 200) {
+      throw Exception('Fire safety failed (HTTP ${response.statusCode})');
+    }
+    return FireSafetyReport.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
   Future<List<PeakDate>> fetchPeakDates({String? from, String? to, String? station}) async {
     final params = <String, String>{
       if (from != null) 'from': from,

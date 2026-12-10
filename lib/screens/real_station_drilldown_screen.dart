@@ -6,6 +6,9 @@ import '../utils/error_messages.dart';
 import '../widgets/custom_bottom_nav.dart';
 import 'hotel_detail_screen.dart';
 import 'sold_out_calendar_screen.dart';
+import 'fire_safety_screen.dart';
+import '../data/user_access.dart';
+import '../models/fire_safety.dart';
 
 class RealStationDrilldownScreen extends StatefulWidget {
   final RealStation station;
@@ -31,6 +34,8 @@ class _RealStationDrilldownScreenState extends State<RealStationDrilldownScreen>
   List<String> _dates = [];
   List<String> _filteredDates = [];
   List<RealHotelDays> _hotels = [];
+  bool _refreshing = false;
+  FireSafetyReport? _fire; // null until loaded, or without fire safety access
 
   static const _navy    = Color(0xFF0D2B4E);
   static const _gold    = Color(0xFFC1791C);
@@ -40,13 +45,26 @@ class _RealStationDrilldownScreenState extends State<RealStationDrilldownScreen>
   void initState() {
     super.initState();
     _loadDetail();
+    _loadFire();
   }
 
-  Future<void> _loadDetail() async {
-    if (!mounted) return;
-    setState(() { _loading = true; _error = null; });
+  /// Station's fire safety summary for the card — extra info, so a failure
+  /// just leaves the card without numbers.
+  Future<void> _loadFire({bool refresh = false}) async {
+    if (!userAccess.can(Feature.fireSafety)) return;
     try {
-      final (dates, hotels) = await ApiRepository().fetchStationDays(widget.station.code);
+      final report = await ApiRepository().fetchFireSafety(station: widget.station.code, refresh: refresh);
+      if (mounted) setState(() => _fire = report);
+    } catch (_) {}
+  }
+
+  /// [refresh]: pull-to-refresh / refresh button — latest from RICH, not
+  /// the server's cache. Keeps the current list on screen while it loads.
+  Future<void> _loadDetail({bool refresh = false}) async {
+    if (!mounted) return;
+    setState(() { _loading = _hotels.isEmpty; _error = null; });
+    try {
+      final (dates, hotels) = await ApiRepository().fetchStationDays(widget.station.code, refresh: refresh);
       if (!mounted) return;
 
       final from  = DateTime.parse(widget.fromDate);
@@ -67,6 +85,13 @@ class _RealStationDrilldownScreenState extends State<RealStationDrilldownScreen>
       if (!mounted) return;
       setState(() { _error = friendlyError(e); _loading = false; });
     }
+  }
+
+  /// Refresh button and pull-down: hotels, rooms and fire safety straight from RICH.
+  Future<void> _refresh() async {
+    setState(() => _refreshing = true);
+    await Future.wait([_loadDetail(refresh: true), _loadFire(refresh: true)]);
+    if (mounted) setState(() => _refreshing = false);
   }
 
   void _handleNavTap(BuildContext context, int index) {
@@ -95,6 +120,12 @@ class _RealStationDrilldownScreenState extends State<RealStationDrilldownScreen>
           child: Row(children: [
             IconButton(icon: const Icon(Icons.arrow_back, color: _navy), onPressed: () => Navigator.of(context).pop()),
             Expanded(child: Text(widget.station.cityLabel, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textPrimary))),
+            IconButton(
+              icon: _refreshing
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: _navy))
+                  : const Icon(Icons.refresh_rounded, color: _navy),
+              onPressed: _refreshing ? null : _refresh,
+            ),
           ]),
         ),
         Expanded(child: _buildBody()),
@@ -132,7 +163,11 @@ class _RealStationDrilldownScreenState extends State<RealStationDrilldownScreen>
         ? _hotels.where((h) => (h.roomsFor(_dates[0]) ?? 0) == 0).length
         : 0;
 
-    return ListView(
+    return RefreshIndicator(
+      color: _navy,
+      onRefresh: _refresh,
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.zero,
       children: [
         Container(
@@ -198,6 +233,17 @@ class _RealStationDrilldownScreenState extends State<RealStationDrilldownScreen>
           ),
         ),
 
+        if (userAccess.can(Feature.fireSafety))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: _FireSafetyBanner(
+              report: _fire,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => FireSafetyScreen(stationCode: station.code, stationCity: station.cityLabel),
+              )).then((_) => _loadFire()),
+            ),
+          ),
+
         const SizedBox(height: 12),
 
         for (final star in starLevels) ...[
@@ -223,6 +269,7 @@ class _RealStationDrilldownScreenState extends State<RealStationDrilldownScreen>
         ],
         const SizedBox(height: 16),
       ],
+      ),
     );
   }
 
@@ -323,6 +370,14 @@ class _HotelDayRow extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(child: _dayCell('Day After', dates.length > 2 ? hotel.roomsFor(dates[2]) : null)),
             ]),
+            if (hotel.fireSafety != null) ...[
+              const SizedBox(height: 8),
+              GestureDetector(
+                onTap: () => showFireCertificateSheet(context,
+                    hotelName: hotel.hotelName, subtitle: '$locationCode · ${hotel.hotelCity}', certificate: hotel.fireSafety!),
+                child: FireStatusChip(certificate: hotel.fireSafety!),
+              ),
+            ],
           ]),
         ),
       ),
@@ -393,6 +448,79 @@ class _SoldOutCalendarBanner extends StatelessWidget {
               Text('See every sold-out date this month', style: TextStyle(fontSize: 11, color: textSecondary)),
             ])),
             Icon(Icons.chevron_right, color: _navy, size: 20),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _FireSafetyBanner extends StatelessWidget {
+  final FireSafetyReport? report;
+  final VoidCallback onTap;
+  const _FireSafetyBanner({required this.report, required this.onTap});
+
+  static const _navy = Color(0xFF0D2B4E);
+  static const _orange = Color(0xFFE65100);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final textPrimary = theme.colorScheme.onSurface;
+    final textSecondary = theme.colorScheme.onSurface.withOpacity(0.55);
+    final t = report?.totals;
+
+    Widget count(String status) {
+      final n = t?.of(status) ?? 0;
+      if (n == 0) return const SizedBox.shrink();
+      final color = FireStatus.color(status);
+      return Container(
+        margin: const EdgeInsets.only(right: 6, top: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(20)),
+        child: Text('$n ${FireStatus.label(status).toLowerCase()}',
+            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color)),
+      );
+    }
+
+    final String subtitle;
+    if (t == null) {
+      subtitle = 'Certificates and expiry dates of every hotel';
+    } else if (t.total == 0) {
+      subtitle = 'No hotels at this station';
+    } else {
+      subtitle = 'Certificates added for ${t.total - t.of(FireStatus.missing)} of ${t.total} hotels';
+    }
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          decoration: BoxDecoration(
+            color: theme.cardColor,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _orange.withOpacity(0.25)),
+            boxShadow: [BoxShadow(color: Colors.black.withOpacity(isDark ? 0.2 : 0.04), blurRadius: 6, offset: const Offset(0, 2))],
+          ),
+          child: Row(children: [
+            Container(
+              width: 40, height: 40,
+              decoration: BoxDecoration(color: _orange.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
+              child: const Icon(Icons.local_fire_department_rounded, color: _orange, size: 21),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Fire Safety', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: textPrimary)),
+              const SizedBox(height: 2),
+              Text(subtitle, style: TextStyle(fontSize: 11, color: textSecondary)),
+              if (t != null && t.total > 0)
+                Wrap(children: [count(FireStatus.expired), count(FireStatus.expiring), count(FireStatus.renew)]),
+            ])),
+            const Icon(Icons.chevron_right, color: _navy, size: 20),
           ]),
         ),
       ),

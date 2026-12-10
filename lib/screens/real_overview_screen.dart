@@ -81,7 +81,10 @@ class _RealOverviewScreenState extends State<RealOverviewScreen> {
 
   @override
   void dispose() {
-    _closeOverlay();
+    // Just remove the dropdown — no setState: this screen is closing
+    // (e.g. on logout), and setState here throws and freezes the app.
+    _overlayEntry?.remove();
+    _overlayEntry = null;
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _searchController.dispose();

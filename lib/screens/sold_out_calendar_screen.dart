@@ -7,6 +7,9 @@ import '../models/peak_date.dart';
 import '../models/room_block.dart';
 import '../widgets/peak_date_sheet.dart';
 import '../utils/error_messages.dart';
+import '../data/user_access.dart';
+import '../models/fire_safety.dart';
+import 'fire_safety_screen.dart';
 
 class SoldOutCalendarScreen extends StatefulWidget {
   final String stationCode;
@@ -40,6 +43,7 @@ class _SoldOutCalendarScreenState extends State<SoldOutCalendarScreen> {
   List<RealHotelDays> _hotels = [];
   List<PeakDate> _peaks = [];
   List<RoomBlock> _blocks = [];
+  FireSafetyReport? _fire; // certificate expiry dates; null without access
   static const _blockBar = Color(0xFF1565C0);
 
   late final DateTime _minMonth;
@@ -71,6 +75,11 @@ class _SoldOutCalendarScreenState extends State<SoldOutCalendarScreen> {
       final blocksFuture = ApiRepository()
           .fetchRoomBlocks(from: from, to: to, station: widget.stationCode)
           .catchError((_) => <RoomBlock>[]);
+      // Fire certificate expiry dates — same: extra marks, never blocking.
+      // Loaded once (covers every month).
+      final fireFuture = (_fire == null && userAccess.can(Feature.fireSafety))
+          ? ApiRepository().fetchFireSafety(station: widget.stationCode).then<FireSafetyReport?>((r) => r).catchError((_) => null)
+          : Future<FireSafetyReport?>.value(_fire);
       final (_, hotels) = await ApiRepository().fetchStationDays(
         widget.stationCode,
         fromDate: from,
@@ -78,8 +87,9 @@ class _SoldOutCalendarScreenState extends State<SoldOutCalendarScreen> {
       );
       final peaks = await peaksFuture;
       final blocks = await blocksFuture;
+      final fire = await fireFuture;
       if (!mounted) return;
-      setState(() { _hotels = hotels; _peaks = peaks; _blocks = blocks; _loading = false; });
+      setState(() { _hotels = hotels; _peaks = peaks; _blocks = blocks; _fire = fire; _loading = false; });
     } catch (e) {
       if (!mounted) return;
       setState(() { _error = friendlyError(e); _loading = false; });
@@ -104,6 +114,11 @@ class _SoldOutCalendarScreenState extends State<SoldOutCalendarScreen> {
   }
 
   List<RoomBlock> _blocksOn(DateTime day) => _blocks.where((b) => b.covers(day)).toList();
+
+  List<FireSafetyHotel> _fireOn(DateTime day) => _fire?.expiringOn(day) ?? const [];
+
+  bool get _anyFireThisMonth =>
+      _fire?.hotels.any((h) => h.certificate.expiry?.year == _month.year && h.certificate.expiry?.month == _month.month) ?? false;
 
   bool _hasDataOn(String dateStr) => _hotels.any((h) => h.roomsFor(dateStr) != null);
   List<RealHotelDays> _soldOutOn(String dateStr) =>
@@ -131,6 +146,7 @@ class _SoldOutCalendarScreenState extends State<SoldOutCalendarScreen> {
     final hasData = _hasDataOn(dateStr);
     final peaks = _peaksOn(day);
     final blocks = _blocksOn(day);
+    final fire = _fireOn(day);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -188,6 +204,40 @@ class _SoldOutCalendarScreenState extends State<SoldOutCalendarScreen> {
               if (blocks.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 RoomBlocksSection(blocks: blocks, day: day, textPrimary: textPrimary, textSecondary: textSecondary),
+              ],
+              if (fire.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Row(children: [
+                  const Icon(Icons.local_fire_department_rounded, size: 15, color: Color(0xFFE65100)),
+                  const SizedBox(width: 6),
+                  Text('FIRE CERTIFICATE EXPIRES · ${fire.length}',
+                      style: TextStyle(fontSize: 10.5, letterSpacing: 0.5, fontWeight: FontWeight.w700, color: textSecondary)),
+                ]),
+                const SizedBox(height: 8),
+                for (final h in fire)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => showFireCertificateSheet(ctx,
+                          hotelName: h.hotelName, subtitle: '${widget.stationCode} · ${h.city}', certificate: h.certificate),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: rowBg,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border(left: BorderSide(color: h.certificate.color, width: 3)),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(h.hotelName, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: textPrimary)),
+                          if (h.certificate.license != null)
+                            Text('Licence ${h.certificate.license}', style: TextStyle(fontSize: 10.5, color: textSecondary)),
+                          const SizedBox(height: 6),
+                          FireStatusChip(certificate: h.certificate, compact: true),
+                        ]),
+                      ),
+                    ),
+                  ),
               ],
               if (soldOut.isNotEmpty) ...[
                 const SizedBox(height: 16),
@@ -394,6 +444,7 @@ class _SoldOutCalendarScreenState extends State<SoldOutCalendarScreen> {
             if (_peaks.any((p) => !p.isBlock && p.impact == 'low')) _legendBar(const Color(0xFFB08A2E), 'Peak · low'),
             if (_peaks.any((p) => p.isBlock)) _legendBar(const Color(0xFF6B7280), 'Block dates'),
             if (_blocks.isNotEmpty) _legendIcon(Icons.hotel_rounded, _blockBar, 'Rooms held at hotels'),
+            if (_anyFireThisMonth) _legendIcon(Icons.local_fire_department_rounded, const Color(0xFFE65100), 'Fire certificate expires'),
           ]),
         ),
 
@@ -430,6 +481,7 @@ class _SoldOutCalendarScreenState extends State<SoldOutCalendarScreen> {
       final isToday = date.year == _today.year && date.month == _today.month && date.day == _today.day;
       final dayPeaks = _peaksOn(date);
       final dayBlocks = _blocksOn(date);
+      final dayFire = _fireOn(date);
 
       final Color cellBg;
       final Color cellFg;
@@ -449,7 +501,7 @@ class _SoldOutCalendarScreenState extends State<SoldOutCalendarScreen> {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: hasData || dayPeaks.isNotEmpty || dayBlocks.isNotEmpty ? () => _showDayDetail(date) : null,
+            onTap: hasData || dayPeaks.isNotEmpty || dayBlocks.isNotEmpty || dayFire.isNotEmpty ? () => _showDayDetail(date) : null,
             borderRadius: BorderRadius.circular(10),
             child: Container(
               clipBehavior: Clip.antiAlias,
@@ -468,6 +520,9 @@ class _SoldOutCalendarScreenState extends State<SoldOutCalendarScreen> {
                 // Rooms held that day: small hotel icon in the top-right corner.
                 if (dayBlocks.isNotEmpty)
                   const Positioned(top: 3, right: 3, child: Icon(Icons.hotel_rounded, size: 9, color: _blockBar)),
+                // A hotel's fire certificate expires that day: flame, top-left.
+                if (dayFire.isNotEmpty)
+                  Positioned(top: 2, left: 2, child: Icon(Icons.local_fire_department_rounded, size: 10, color: dayFire.first.certificate.color)),
                 Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Text('$day', style: TextStyle(
                   fontSize: 13,

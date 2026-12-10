@@ -70,8 +70,9 @@ class _LeaksScreenState extends State<LeaksScreen> {
   @override
   void dispose() {
     _autoRefreshTimer?.cancel();
-    _closeStationOverlay();
-    _closeHotelOverlay();
+    // Remove dropdowns without setState — the screen is closing.
+    _stationOverlay?.remove(); _stationOverlay = null;
+    _hotelOverlay?.remove(); _hotelOverlay = null;
     _stationSearchCtrl.dispose();
     _stationSearchFocus.dispose();
     _hotelSearchCtrl.dispose();

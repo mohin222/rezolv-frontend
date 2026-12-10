@@ -106,7 +106,9 @@ class _TransportationOverviewScreenState extends State<TransportationOverviewScr
 
   @override
   void dispose() {
-    _closeStationOverlay();
+    // Remove the dropdown without setState — the screen is closing.
+    _stationOverlay?.remove();
+    _stationOverlay = null;
     _stationSearchCtrl.dispose();
     _stationSearchFocus.dispose();
     super.dispose();
